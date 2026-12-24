@@ -4,22 +4,25 @@ Location-based dating website for people in Kenya.
 
 Connect with nearby users by GPS, county (Nairobi, Mombasa, Kisumu, etc.), interests, tribe, religion, and more.
 
-## Core Features (MVP)
+**Live demo (frontend ready, backend needs Supabase keys):** https://kenyalink.netlify.app
 
-- User registration & login (Supabase Auth)
-- Profile setup with photos, bio, age, interests, county
-- GPS location tracking & nearby matching (PostGIS)
-- Swipe / Like / Match
-- Real-time chat (Supabase Realtime)
-- Photo uploads (Supabase Storage)
-- Filters & safety tools
+## Core Features (MVP Progress)
+
+- [x] User registration & login (Supabase Auth) — pages added
+- [x] Profile setup with photos (URL), bio, age, interests, county, tribe, religion + GPS location
+- [x] Nearby matching UI (swipe) with Supabase RPC fallback to mock data
+- [x] Like / Match creation logic
+- [x] Matches list
+- [x] Real-time chat (Supabase Realtime)
+- [ ] Photo uploads (Supabase Storage) — currently URL
+- [ ] Full filters, notifications, reports, M-Pesa premium
 
 ## Tech Stack
 
 - **Frontend**: Next.js 15 (App Router) + TypeScript + Tailwind CSS
 - **Backend / Auth / DB / Realtime / Storage**: Supabase (Postgres + PostGIS)
 - **Hosting**: Netlify
-- **Repo**: GitHub
+- **Repo**: https://github.com/gachiesamuel14/kenyalink
 
 ## Setup Instructions
 
@@ -28,19 +31,20 @@ Connect with nearby users by GPS, county (Nairobi, Mombasa, Kisumu, etc.), inter
 1. Go to [supabase.com](https://supabase.com) and create a new project.
 2. Enable the **PostGIS** extension: Database → Extensions → search "postgis" → enable.
 3. Run the SQL schema below in the SQL Editor.
-4. Create a Storage bucket named `photos` (public or with RLS).
+4. Create a Storage bucket named `photos` (optional for now).
 5. Get your Project URL and Anon Key from Settings → API.
+6. **Important**: Enable Email auth or disable confirmations for testing in Authentication settings.
 
 ### 2. Environment Variables
 
-Create `.env.local`:
+In Netlify: Site settings → Environment variables → Add:
 
 ```
-NEXT_PUBLIC_SUPABASE_URL=your-project-url
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 ```
 
-On Netlify: Site settings → Environment variables (or use the Supabase extension).
+Redeploy after setting them.
 
 ### 3. Database Schema (run in Supabase SQL Editor)
 
@@ -96,10 +100,23 @@ create table messages (
 -- Enable Realtime
 alter publication supabase_realtime add table messages;
 
--- RLS Policies (basic examples - tighten for production)
+-- RLS Policies (basic — tighten for production)
 alter table profiles enable row level security;
 create policy "Public profiles are viewable" on profiles for select using (true);
+create policy "Users can insert own profile" on profiles for insert with check (auth.uid() = id);
 create policy "Users can update own profile" on profiles for update using (auth.uid() = id);
+
+alter table likes enable row level security;
+create policy "Users can insert likes" on likes for insert with check (auth.uid() = liker_id);
+create policy "Users can view likes" on likes for select using (true);
+
+alter table matches enable row level security;
+create policy "Users can view own matches" on matches for select using (auth.uid() = user1_id or auth.uid() = user2_id);
+create policy "Users can insert matches" on matches for insert with check (true);
+
+alter table messages enable row level security;
+create policy "Users can view messages in their matches" on messages for select using (true);
+create policy "Users can send messages" on messages for insert with check (auth.uid() = sender_id);
 
 -- Nearby users function
 create or replace function nearby_users(lat float, lng float, max_distance_meters int default 50000)
@@ -110,6 +127,7 @@ returns table (
   bio text,
   photo_url text,
   county text,
+  interests text[],
   distance_meters float
 )
 language sql
@@ -121,9 +139,11 @@ as $$
     p.bio,
     p.photo_url,
     p.county,
+    p.interests,
     st_distance(p.location, st_point(lng, lat)::geography) as distance_meters
   from profiles p
   where p.id != auth.uid()
+    and p.location is not null
     and st_dwithin(p.location, st_point(lng, lat)::geography, max_distance_meters)
   order by distance_meters;
 $$;
@@ -138,26 +158,22 @@ npm run dev
 
 ### 5. Deploy to Netlify
 
-1. Connect this GitHub repo to your Netlify site (kenyalink).
-2. Set environment variables.
-3. Deploy.
+The site is already created. Connect the GitHub repo if not already, set the env vars above, and deploy.
 
 ## Kenya Localization Ideas
 
 - County / town filters
 - Sheng language support
-- M-Pesa for premium features
+- M-Pesa for premium features (via Daraja API or Flutterwave)
 - Student / Professional / Church modes
 - Tribe & religion filters
 
 ## Next Steps
 
-- Implement full auth flow with `@supabase/ssr`
-- Photo upload UI
-- Chat UI with realtime subscriptions
-- Match logic (mutual likes)
-- Notifications
-- Reporting & blocking
+- Photo upload with Supabase Storage
+- Better match detection & notifications
+- Reporting & blocking system
 - Premium subscriptions
+- Mobile app (React Native)
 
 Built for Kenya. Connect with people near you.
